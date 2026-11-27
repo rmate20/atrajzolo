@@ -288,7 +288,7 @@ const S = {
   fcx: .5, fcy: .46, fk: .92,  // keret közép (arányosan) és méret
   line: false, thr: 35, color: '#000000',
   img: { cx: .5, cy: .46, s: 1, rot: 0, flip: false },
-  facing: 'environment'
+  facing: 'environment', lens: {}
 };
 function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
 function lsSet(k, v){ try { localStorage.setItem(k, v); return true; } catch(e){ return false; } }
@@ -590,9 +590,14 @@ async function startCamera(){
   }
   stopCamera();
   const res = { width: { ideal: 3840 }, height: { ideal: 2160 } };
-  const v = { facingMode: { ideal: S.facing }, ...res };
+  const gum = video => navigator.mediaDevices.getUserMedia({ video, audio: false });
+  const byId = id => gum({ deviceId: { exact: id }, ...res });
+  // 1) Ha már tudjuk, melyik fizikai lencse a fő kamera, azt nyitjuk meg (nem ugrál)
+  const cached = S.lens && S.lens[S.facing];
+  if (cached) { try { stream = await byId(cached); } catch(_) { stream = null; delete S.lens[S.facing]; } }
+  if (!stream) {
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+    stream = await gum({ facingMode: { ideal: S.facing }, ...res });
   } catch(e) {
     const n = e && e.name;
     if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError') {
@@ -611,6 +616,18 @@ async function startCamera(){
       return;
     }
   }
+  // 2) Engedély után már látszanak a lencsék nevei: kiválasztjuk az egyetlen fő lencsét.
+  //    A több lencséből álló „virtuális” kamera közelről magától vált (pl. makróra) – ezt kerüljük.
+  const id = await pickLens();
+  const cur = stream.getVideoTracks()[0];
+  const curId = cur && cur.getSettings ? cur.getSettings().deviceId : '';
+  if (id && id !== curId) {
+    stream.getTracks().forEach(t => t.stop());
+    try { stream = await byId(id); }
+    catch(_) { try { stream = await gum({ facingMode: { ideal: S.facing }, ...res }); } catch(e3) { showErr('Nem sikerült elindítani a kamerát', (e3 && (e3.message || e3.name)) || String(e3), true); return; } }
+  }
+  if (id) { S.lens = S.lens || {}; S.lens[S.facing] = id; }
+  }
   video.srcObject = stream;
   video.muted = true;
   try { await video.play(); } catch(_) {}
@@ -622,6 +639,19 @@ async function startCamera(){
   setTimeout(updateCamUI, 700); // egyes Androidokon a vaku-képesség később jelenik meg
   requestWakeLock();
 }
+async function pickLens(){
+  let cams = [];
+  try { cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label); } catch(_) {}
+  const FRONT = /front|user|selfie|előlap|elülső/i;
+  const BACK = /back|rear|environment|hátsó|hátlap/i;
+  const MULTI = /ultra|tele|dual|triple|kettős|hármas|dupla|széles|nagylát|wide|zoom|macro|makró|desk|asztal/i;
+  let c = cams.filter(d => S.facing === 'user' ? FRONT.test(d.label) : (!FRONT.test(d.label) && BACK.test(d.label)));
+  const single = c.filter(d => !MULTI.test(d.label));
+  if (single.length) c = single;
+  if (!c.length) return '';
+  c.sort((a, b) => a.label.length - b.label.length || a.label.localeCompare(b.label));
+  return c[0].deviceId;
+}
 function updateCamUI(){
   const caps = track && track.getCapabilities ? (() => { try { return track.getCapabilities(); } catch(_) { return {}; } })() : {};
   const tb = $('#torchBtn');
@@ -630,7 +660,7 @@ function updateCamUI(){
   $('#switchBtn').disabled = !stream;
   if (track) {
     const w = video.videoWidth, h = video.videoHeight;
-    $('#camInfo').textContent = (S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera') + (w ? ` · ${w}×${h}` : '');
+    $('#camInfo').textContent = (track.label || (S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera')) + (w ? ` · ${w}×${h}` : '');
   }
 }
 video.addEventListener('loadedmetadata', updateCamUI);
