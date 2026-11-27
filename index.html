@@ -200,6 +200,9 @@ body.locked #bar,body.locked #float,body.locked #hint{display:none}
   <div class="panel" data-panel="kamera" hidden>
     <div class="row">
       <button id="switchBtn">⇄ Előlapi / hátsó</button>
+      <button id="lensBtn" disabled>🔍 Lencse váltása</button>
+    </div>
+    <div class="row">
       <button id="torchBtn" disabled>🔦 Vaku</button>
     </div>
     <div class="note" id="camInfo">Kamera indítása…</div>
@@ -639,15 +642,36 @@ async function startCamera(){
   setTimeout(updateCamUI, 700); // egyes Androidokon a vaku-képesség később jelenik meg
   requestWakeLock();
 }
-async function pickLens(){
+// Az aktuális oldal (hátsó/előlapi) valódi, egyedi lencséi – az összevont, magától váltó kamerák nélkül
+async function lensList(){
   let cams = [];
   try { cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label); } catch(_) {}
   const FRONT = /front|user|selfie|előlap|elülső/i;
-  const BACK = /back|rear|environment|hátsó|hátlap/i;
-  const MULTI = /ultra|tele|dual|triple|kettős|hármas|dupla|széles|nagylát|wide|zoom|macro|makró|desk|asztal/i;
-  let c = cams.filter(d => S.facing === 'user' ? FRONT.test(d.label) : (!FRONT.test(d.label) && BACK.test(d.label)));
-  const single = c.filter(d => !MULTI.test(d.label));
-  if (single.length) c = single;
+  const VIRTUAL = /dual|triple|kettős|hármas|dupla|desk|asztal/i;
+  const side = cams.filter(d => S.facing === 'user' ? FRONT.test(d.label) : !FRONT.test(d.label));
+  const real = side.filter(d => !VIRTUAL.test(d.label));
+  return (real.length ? real : side).sort((a, b) => a.label.localeCompare(b.label));
+}
+async function nextLens(){
+  const list = await lensList();
+  if (list.length < 2) { toast('Ezen az oldalon csak egy lencse érhető el'); return; }
+  const cur = track && track.getSettings ? track.getSettings().deviceId : '';
+  const i = list.findIndex(d => d.deviceId === cur);
+  const n = list[(i + 1) % list.length];
+  S.lens = S.lens || {}; S.lens[S.facing] = n.deviceId; save();
+  await startCamera();
+  toast(n.label);
+}
+async function updateLensBtn(){
+  const list = stream ? await lensList() : [];
+  $('#lensBtn').disabled = list.length < 2;
+}
+async function pickLens(){
+  // Alapértelmezés: a fő lencse (nem ultraszéles, nem tele, nem összevont)
+  let c = await lensList();
+  const SPECIAL = /ultra|tele|zoom|macro|makró/i;
+  const main = c.filter(d => !SPECIAL.test(d.label));
+  if (main.length) c = main;
   if (!c.length) return '';
   c.sort((a, b) => a.label.length - b.label.length || a.label.localeCompare(b.label));
   return c[0].deviceId;
@@ -658,6 +682,7 @@ function updateCamUI(){
   if (caps && caps.torch) { tb.disabled = false; tb.textContent = '🔦 Vaku: ' + (torchOn ? 'BE' : 'KI'); tb.classList.toggle('on', torchOn); }
   else { tb.disabled = true; tb.textContent = '🔦 Vaku nem elérhető'; tb.classList.remove('on'); }
   $('#switchBtn').disabled = !stream;
+  updateLensBtn();
   if (track) {
     const w = video.videoWidth, h = video.videoHeight;
     $('#camInfo').textContent = (track.label || (S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera')) + (w ? ` · ${w}×${h}` : '');
@@ -762,6 +787,7 @@ $('#showBtn').addEventListener('click', () => document.body.classList.remove('hi
 $('#fsBtn').addEventListener('click', toggleFS);
 $('#switchBtn').addEventListener('click', switchCamera);
 $('#torchBtn').addEventListener('click', toggleTorch);
+$('#lensBtn').addEventListener('click', nextLens);
 
 $('#helpBtn').addEventListener('click', () => { $('#help').hidden = false; });
 $('#errHelp').addEventListener('click', () => { $('#help').hidden = false; });
