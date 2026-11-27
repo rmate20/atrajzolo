@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Átrajzoló">
+<title>Átrajzoló</title>
+<style>
+:root{
+  --acc:#2fd6a3; --acc-ink:#03261a; --warn:#ffd23f;
+  --bar:rgba(16,18,22,.80); --btn:rgba(255,255,255,.13); --btn-hi:rgba(255,255,255,.22);
+  --txt:#f2f4f5; --mut:#a9b0b6; --card:#171a1f;
+  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px);
+  --sl:env(safe-area-inset-left,0px); --sr:env(safe-area-inset-right,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;background:#000;color:var(--txt);
+  font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+[hidden]{display:none!important}
+
+/* --- réteg: kamera, fedőkép, keret, gesztus --- */
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:0}
+#ov{position:fixed;left:0;top:0;transform-origin:50% 50%;pointer-events:none;will-change:transform,opacity;z-index:1;display:none}
+#frame{position:fixed;left:0;top:0;pointer-events:none;z-index:2;
+  border:2px solid rgba(47,214,163,.95);box-shadow:0 0 0 1px rgba(0,0,0,.45),inset 0 0 0 1px rgba(0,0,0,.35)}
+#frame.edit{border:2px dashed var(--warn)}
+#frame .c{position:absolute;width:26px;height:26px;border:4px solid var(--acc)}
+#frame.edit .c{border-color:var(--warn)}
+#frame .tl{left:-5px;top:-5px;border-right:0;border-bottom:0}
+#frame .tr{right:-5px;top:-5px;border-left:0;border-bottom:0}
+#frame .bl{left:-5px;bottom:-5px;border-right:0;border-top:0}
+#frame .br{right:-5px;bottom:-5px;border-left:0;border-top:0}
+#frame .lbl{position:absolute;left:6px;top:4px;font-size:12px;font-weight:700;color:var(--acc);text-shadow:0 1px 2px #000}
+#frame.edit .lbl{color:var(--warn)}
+#grid{position:absolute;inset:0}
+#touch{position:fixed;inset:0;z-index:3;touch-action:none}
+#hint{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:4;pointer-events:none;
+  text-align:center;padding:14px 18px;border-radius:14px;background:rgba(0,0,0,.55);color:#fff;max-width:80vw;font-size:15px}
+
+/* --- vezérlősáv --- */
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--bar);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  padding:10px calc(12px + var(--sr)) calc(10px + var(--sb)) calc(12px + var(--sl));
+  border-radius:18px 18px 0 0;display:flex;flex-direction:column;gap:10px;max-height:64dvh;overflow-y:auto}
+button,.btn{font:inherit;font-size:15px;color:inherit;background:var(--btn);border:0;border-radius:12px;min-height:48px;padding:0 14px;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;touch-action:manipulation;cursor:pointer;white-space:nowrap}
+button:active,.btn:active{background:var(--btn-hi)}
+button.on{background:var(--acc);color:var(--acc-ink);font-weight:650}
+button:disabled{opacity:.38;pointer-events:none}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>button{flex:1 1 auto}
+.lab{font-size:13px;color:var(--mut);min-width:84px}
+output{min-width:46px;text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
+.main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1.15fr) minmax(0,1fr) 46px 46px;gap:6px}
+.main>*{padding:0 6px;white-space:normal;text-align:center;line-height:1.15;font-size:14px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tabs button{min-height:42px;background:transparent;border:1px solid rgba(255,255,255,.16);font-size:14px}
+.tabs button.on{background:rgba(47,214,163,.18);color:var(--acc);border-color:var(--acc)}
+.panel{display:flex;flex-direction:column;gap:8px}
+.seg{display:inline-flex;flex:1 1 auto;border-radius:12px;overflow:hidden;background:var(--btn)}
+.seg button{flex:1;border-radius:0;background:transparent;padding:0 10px}
+.seg button.on{background:var(--acc);color:var(--acc-ink)}
+.sw{width:14px;height:14px;border-radius:50%;display:inline-block;border:2px solid rgba(255,255,255,.7)}
+.note{font-size:12.5px;color:var(--mut)}
+#lockBtn{background:rgba(255,210,63,.18);color:var(--warn);font-weight:650}
+
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:110px;height:44px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.25)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-12px;border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,.25)}
+input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:var(--acc);border:3px solid #fff}
+
+/* --- lebegő gombok (rejtett vezérlőknél) --- */
+#float{position:fixed;top:calc(10px + var(--st));right:calc(10px + var(--sr));z-index:11;display:none;gap:8px}
+#float button{background:rgba(0,0,0,.5);min-width:52px}
+body.hide #bar{display:none}
+body.hide #float{display:flex}
+body.locked #bar,body.locked #float,body.locked #hint{display:none}
+
+/* --- zár réteg --- */
+#lockLayer{position:fixed;inset:0;z-index:20;touch-action:none}
+#unlock{position:absolute;right:calc(16px + var(--sr));bottom:calc(16px + var(--sb));display:flex;align-items:center;gap:10px}
+#unlockTip{background:rgba(0,0,0,.6);padding:8px 12px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s}
+#unlockTip.show{opacity:1}
+#unlockBtn{position:relative;width:80px;height:80px;border-radius:50%;background:rgba(0,0,0,.55);padding:0;font-size:30px;touch-action:none}
+#unlockBtn svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+#unlockBtn circle{fill:none;stroke-width:5}
+#unlockBtn .bg{stroke:rgba(255,255,255,.25)}
+#unlockBtn .fg{stroke:var(--warn);stroke-dasharray:226;stroke-dashoffset:226}
+#unlockBtn.holding .fg{transition:stroke-dashoffset .8s linear;stroke-dashoffset:0}
+
+/* --- dialógusok --- */
+.modal{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.72);display:grid;place-items:center;padding:16px}
+.card{background:var(--card);border-radius:20px;max-width:470px;width:100%;padding:22px 20px;max-height:calc(100dvh - 32px);overflow:auto;
+  box-shadow:0 10px 40px rgba(0,0,0,.6);-webkit-user-select:text;user-select:text}
+.card h2{margin:0 0 14px;font-size:21px}
+.card p{margin:8px 0;color:#d6dadd;font-size:15px}
+.steps{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:14px}
+.steps li{display:flex;gap:12px}
+.steps b.n{flex:0 0 34px;height:34px;border-radius:50%;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center;font-size:17px}
+.steps strong{display:block;margin-bottom:2px}
+.steps span{color:#c4cacf;font-size:14.5px}
+.box{background:rgba(255,255,255,.06);border-radius:12px;padding:10px 12px;font-size:13.5px;color:#c9cfd4;margin-top:8px}
+.card .act{display:flex;gap:8px;margin-top:16px}
+.card .act button{flex:1}
+.primary{background:var(--acc);color:var(--acc-ink);font-weight:700}
+#err{z-index:30}
+#err h2{color:#ff8a7a}
+
+#toast{position:fixed;left:50%;top:calc(14px + var(--st));transform:translateX(-50%) translateY(-8px);z-index:50;pointer-events:none;
+  background:rgba(0,0,0,.82);padding:10px 16px;border-radius:12px;font-size:14.5px;max-width:88vw;text-align:center;opacity:0;transition:opacity .25s,transform .25s}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Fekvő, alacsony képernyő: a sáv oldalra kerül */
+@media (orientation:landscape) and (max-height:560px){
+  #bar{left:auto;top:0;right:0;bottom:0;width:min(370px,48vw);max-height:none;border-radius:18px 0 0 18px;
+    padding:calc(10px + var(--st)) calc(10px + var(--sr)) calc(10px + var(--sb)) 12px;gap:8px}
+  .main{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 44px 44px}
+  button{min-height:44px}
+  #hint{left:calc(50% - min(185px,24vw))}
+}
+</style>
+</head>
+<body>
+
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="ov"></canvas>
+<div id="frame" hidden>
+  <div id="grid"></div>
+  <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+  <span class="lbl">A4</span>
+</div>
+<div id="touch"></div>
+<div id="hint">Tölts be egy képet a <b>Kép betöltése</b> gombbal</div>
+
+<div id="bar">
+  <div class="row">
+    <span class="lab">Átlátszóság</span>
+    <input type="range" id="opacity" min="0" max="100" step="1" aria-label="Átlátszóság">
+    <output id="opacityOut">50%</output>
+  </div>
+
+  <!-- KÉP -->
+  <div class="panel" data-panel="kep">
+    <div class="row">
+      <button id="flipBtn" class="needImg">⇋ Tükrözés</button>
+      <button id="rotBtn" class="needImg">↻ 90°</button>
+    </div>
+    <div class="row">
+      <button id="fitBtn" class="needImg">⤢ Keretbe illeszt</button>
+      <button id="resetBtn" class="needImg">⟲ Alaphelyzet</button>
+    </div>
+    <div class="note">Egy ujj: mozgatás · két ujj: nagyítás és forgatás</div>
+  </div>
+
+  <!-- KERET -->
+  <div class="panel" data-panel="keret" hidden>
+    <div class="row">
+      <button data-toggle="frameOn">A4 keret: <span class="st">BE</span></button>
+      <div class="seg" data-k="portrait"><button data-v="true">Álló</button><button data-v="false">Fekvő</button></div>
+    </div>
+    <div class="row">
+      <span class="lab">Rács</span>
+      <div class="seg" data-k="grid"><button data-v="none">Nincs</button><button data-v="3">3×3</button><button data-v="cm">1 cm</button></div>
+    </div>
+    <div class="row">
+      <button data-toggle="frameEdit" id="frameEditBtn">✥ Keret igazítása: <span class="st">KI</span></button>
+      <button id="frameResetBtn">Keret középre</button>
+    </div>
+    <div class="note">Igazítás módban az ujjaid a keretet mozgatják és méretezik (nem a képet). Állítsd a papír széléhez, majd kapcsold ki.</div>
+  </div>
+
+  <!-- VONAL -->
+  <div class="panel" data-panel="vonal" hidden>
+    <div class="row">
+      <button data-toggle="line" class="needImg">✎ Vonalrajz mód: <span class="st">KI</span></button>
+    </div>
+    <div class="row">
+      <span class="lab">Küszöb</span>
+      <input type="range" id="thr" min="4" max="120" step="1" aria-label="Küszöb">
+      <output id="thrOut">35</output>
+    </div>
+    <div class="row">
+      <span class="lab">Vonalszín</span>
+      <div class="seg" data-k="color">
+        <button data-v="#000000"><i class="sw" style="background:#000"></i>Fekete</button>
+        <button data-v="#e3171b"><i class="sw" style="background:#e3171b"></i>Piros</button>
+        <button data-v="#1556e0"><i class="sw" style="background:#1556e0"></i>Kék</button>
+      </div>
+    </div>
+    <div class="note">Kisebb küszöb = több, finomabb vonal. Nagyobb küszöb = csak a fő körvonalak.</div>
+  </div>
+
+  <!-- KAMERA -->
+  <div class="panel" data-panel="kamera" hidden>
+    <div class="row">
+      <button id="switchBtn">⇄ Kamera váltása</button>
+      <button id="torchBtn" disabled>🔦 Vaku</button>
+    </div>
+    <div class="note" id="camInfo">Kamera indítása…</div>
+    <div class="note" id="wakeInfo"></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button data-tab="kep" class="on">Kép</button>
+    <button data-tab="keret">Keret</button>
+    <button data-tab="vonal">Vonal</button>
+    <button data-tab="kamera">Kamera</button>
+  </div>
+
+  <div class="main">
+    <label class="btn primary" for="file">🖼 Kép betöltése</label>
+    <button id="lockBtn">🔒 Zárolás</button>
+    <button id="hideBtn">Elrejtés</button>
+    <button id="fsBtn" aria-label="Teljes képernyő" title="Teljes képernyő">⛶</button>
+    <button id="helpBtn" aria-label="Súgó" title="Súgó">?</button>
+  </div>
+</div>
+
+<div id="float">
+  <button data-act="lock" aria-label="Zárolás">🔒</button>
+  <button id="showBtn">Vezérlők</button>
+</div>
+
+<div id="lockLayer" hidden>
+  <div id="unlock">
+    <div id="unlockTip">Tartsd nyomva a feloldáshoz</div>
+    <button id="unlockBtn" aria-label="Feloldás (tartsd nyomva)">
+      <svg viewBox="0 0 80 80"><circle class="bg" cx="40" cy="40" r="36"/><circle class="fg" cx="40" cy="40" r="36"/></svg>
+      🔒
+    </button>
+  </div>
+</div>
+
+<div id="err" class="modal" hidden>
+  <div class="card">
+    <h2 id="errTitle">Hiba</h2>
+    <p id="errText"></p>
+    <div class="act">
+      <button id="errHelp">Súgó</button>
+      <button id="errRetry" class="primary">Újrapróbálom</button>
+    </div>
+  </div>
+</div>
+
+<div id="help" class="modal" hidden>
+  <div class="card">
+    <h2>Így rajzolj át egy képet</h2>
+    <ol class="steps">
+      <li><b class="n">1</b><div><strong>Rögzítsd a telefont a lap fölé</strong>
+        <span>Állványra vagy egy pohárra támasztva, 20–40 cm magasan, a hátsó kamerával lefelé. Legyen jó a megvilágítás.</span></div></li>
+      <li><b class="n">2</b><div><strong>Töltsd be a képet és igazítsd a kerethez</strong>
+        <span>A <b>Keret</b> fülön a „Keret igazítása” móddal illeszd az A4 keretet a papír széléhez. Utána a képet egy ujjal mozgasd, két ujjal nagyítsd vagy forgasd a kereten belülre.</span></div></li>
+      <li><b class="n">3</b><div><strong>Zárold, és rajzolj</strong>
+        <span>A <b>🔒 Zárolás</b> után egy véletlen érintés sem mozdítja el a képet. A képernyőt nézve kövesd ceruzával a vonalakat. Feloldás: tartsd nyomva a lakat gombot.</span></div></li>
+    </ol>
+    <div class="box">📷 A kamera csak <b>HTTPS</b> (biztonságos) kapcsolaton érhető el, ezért az oldalt https:// címről nyisd meg. Ha a böngésző rákérdez, engedélyezd a kamerát.</div>
+    <div class="box">🔐 A kép a telefonodon marad: minden a böngészőben történik, semmi nem kerül feltöltésre.</div>
+    <div class="box">💡 Fotóról nehéz rajzolni? A <b>Vonal</b> fülön a Vonalrajz mód körvonalas kifestővé alakítja.</div>
+    <div class="act"><button id="helpClose" class="primary">Értem, kezdjük!</button></div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file" accept="image/*" hidden>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const video = $('#cam'), ov = $('#ov'), octx = ov.getContext('2d');
+const frameEl = $('#frame'), gridEl = $('#grid'), touch = $('#touch');
+
+const KEY = 'atrajzolo.settings.v1', IMGKEY = 'atrajzolo.image.v1', HELPKEY = 'atrajzolo.help.v1';
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/* ---------- Állapot + mentés ---------- */
+const S = {
+  opacity: 50,                 // átlátszóság %, 0 = teljesen látszik
+  panel: 'kep',
+  frameOn: true, portrait: true, grid: 'none', frameEdit: false,
+  fcx: .5, fcy: .46, fk: .92,  // keret közép (arányosan) és méret
+  line: false, thr: 35, color: '#000000',
+  img: { cx: .5, cy: .46, s: 1, rot: 0, flip: false },
+  facing: 'environment', camId: ''
+};
+function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function lsSet(k, v){ try { localStorage.setItem(k, v); return true; } catch(e){ return false; } }
+function lsDel(k){ try { localStorage.removeItem(k); } catch(e){} }
+(function loadSettings(){
+  try {
+    const o = JSON.parse(lsGet(KEY) || 'null');
+    if (o && typeof o === 'object') {
+      for (const k in S) if (k in o && k !== 'img') S[k] = o[k];
+      if (o.img) Object.assign(S.img, o.img);
+    }
+  } catch(e){}
+  S.frameEdit = false;
+})();
+let saveT = 0;
+function save(){ clearTimeout(saveT); saveT = setTimeout(() => lsSet(KEY, JSON.stringify(S)), 250); }
+
+/* ---------- Segédek ---------- */
+let toastT = 0;
+function toast(msg, ms = 2200){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms);
+}
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+let VW = innerWidth, VH = innerHeight;
+
+/* ---------- Forráskép ---------- */
+const src = document.createElement('canvas');
+const sctx = src.getContext('2d', { willReadFrequently: true });
+const MAXD = 1600;
+let hasImg = false, mag = null, lineData = null, lineKey = '';
+
+function loadImg(url){
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+}
+async function openFile(file){
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try { const img = await loadImg(url); setSource(img, true); toast('Kép betöltve – igazítsd a kerethez'); }
+  catch(e){ toast('Ezt a képet nem sikerült megnyitni'); }
+  finally { URL.revokeObjectURL(url); }
+}
+function setSource(img, fresh){
+  const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+  const k = Math.min(1, MAXD / Math.max(w0, h0));
+  src.width = Math.max(1, Math.round(w0 * k)); src.height = Math.max(1, Math.round(h0 * k));
+  sctx.clearRect(0, 0, src.width, src.height);
+  sctx.drawImage(img, 0, 0, src.width, src.height);
+  ov.width = src.width; ov.height = src.height;
+  ov.style.width = src.width + 'px'; ov.style.height = src.height + 'px';
+  hasImg = true; mag = null; lineData = null; lineKey = '';
+  if (fresh) { S.img.rot = 0; S.img.flip = false; fitImage(); persistImage(); save(); }
+  drawOverlay(); applyTransform(); syncUI();
+}
+function hasAlpha(){
+  const d = sctx.getImageData(0, 0, src.width, src.height).data;
+  for (let i = 3; i < d.length; i += 16) if (d[i] < 250) return true;
+  return false;
+}
+function persistImage(){
+  let url;
+  try {
+    if (hasAlpha()) url = src.toDataURL('image/png');
+    else {
+      const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0);
+      url = c.toDataURL('image/jpeg', 0.85);
+    }
+  } catch(e){ return; }
+  lsDel(IMGKEY);
+  if (!lsSet(IMGKEY, url)) toast('A kép túl nagy a mentéshez – újraindításkor töltsd be újra', 3200);
+}
+
+/* ---------- Vonalrajz (szürkeárnyalat → elmosás → Sobel) ---------- */
+function computeMag(){
+  const w = src.width, h = src.height, n = w * h;
+  const d = sctx.getImageData(0, 0, w, h).data;
+  const g = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const a = d[j + 3] / 255;
+    g[i] = (0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) * a + 255 * (1 - a);
+  }
+  // 5 tapos Gauss-szerű elmosás (1 4 6 4 1), szétválasztva
+  const t = new Float32Array(n);
+  for (let y = 0; y < h; y++) {
+    const r = y * w;
+    for (let x = 0; x < w; x++) {
+      const x0 = x > 1 ? x - 2 : 0, x1 = x > 0 ? x - 1 : 0, x3 = x < w - 1 ? x + 1 : w - 1, x4 = x < w - 2 ? x + 2 : w - 1;
+      t[r + x] = (g[r + x0] + 4 * g[r + x1] + 6 * g[r + x] + 4 * g[r + x3] + g[r + x4]) / 16;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const y0 = (y > 1 ? y - 2 : 0) * w, y1 = (y > 0 ? y - 1 : 0) * w, y3 = (y < h - 1 ? y + 1 : h - 1) * w, y4 = (y < h - 2 ? y + 2 : h - 1) * w, r = y * w;
+    for (let x = 0; x < w; x++) g[r + x] = (t[y0 + x] + 4 * t[y1 + x] + 6 * t[r + x] + 4 * t[y3 + x] + t[y4 + x]) / 16;
+  }
+  const m = new Float32Array(n);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const tl = g[i - w - 1], tc = g[i - w], tr = g[i - w + 1], ml = g[i - 1], mr = g[i + 1], bl = g[i + w - 1], bc = g[i + w], br = g[i + w + 1];
+      const gx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+      const gy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+      m[i] = Math.sqrt(gx * gx + gy * gy) / 4;
+    }
+  }
+  return m;
+}
+function getLineArt(){
+  const key = S.thr + '|' + S.color;
+  if (lineData && lineKey === key) return lineData;
+  if (!mag) mag = computeMag();
+  const w = src.width, h = src.height, n = w * h;
+  const id = octx.createImageData(w, h), d = id.data;
+  const c = parseInt(S.color.slice(1), 16), r = c >> 16 & 255, gg = c >> 8 & 255, b = c & 255;
+  const hi = S.thr, lo = S.thr * 0.65, span = hi - lo || 1;
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const v = mag[i];
+    if (v <= lo) continue;
+    d[j] = r; d[j + 1] = gg; d[j + 2] = b;
+    d[j + 3] = v >= hi ? 255 : ((v - lo) / span) * 255; // finom élsimítás
+  }
+  lineData = id; lineKey = key;
+  return id;
+}
+let drawPending = false;
+function drawOverlay(){
+  if (!hasImg) return;
+  octx.clearRect(0, 0, ov.width, ov.height);
+  if (S.line) octx.putImageData(getLineArt(), 0, 0);
+  else octx.drawImage(src, 0, 0);
+}
+function scheduleDraw(){
+  if (drawPending) return;
+  drawPending = true;
+  if (S.line && !mag) { toast('Vonalrajz készül…', 1200); setTimeout(() => { drawPending = false; drawOverlay(); }, 40); }
+  else requestAnimationFrame(() => { drawPending = false; drawOverlay(); });
+}
+
+/* ---------- Fedőkép transzformáció ---------- */
+function applyTransform(){
+  const I = S.img;
+  ov.style.display = hasImg ? 'block' : 'none';
+  ov.style.opacity = String((100 - S.opacity) / 100);
+  ov.style.transform = `translate(${I.cx * VW}px,${I.cy * VH}px) translate(-50%,-50%) rotate(${I.rot}deg) scale(${I.flip ? -I.s : I.s},${I.s})`;
+}
+function targetRect(){
+  return S.frameOn ? frameRect() : { w: VW * .86, h: VH * .7, x: VW / 2, y: VH * .44 };
+}
+function fitImage(){
+  if (!hasImg) return;
+  const r = targetRect();
+  const q = Math.abs(Math.round(S.img.rot / 90)) % 2 === 1;
+  const iw = q ? src.height : src.width, ih = q ? src.width : src.height;
+  S.img.s = Math.min(r.w / iw, r.h / ih);
+  S.img.cx = r.x / VW; S.img.cy = r.y / VH;
+  applyTransform();
+}
+
+/* ---------- A4 keret + rács ---------- */
+const A4 = Math.SQRT2;
+function frameRect(){
+  const mw = VW * .94, mh = VH * .94;
+  let w, h;
+  if (S.portrait) { h = Math.min(mh, mw * A4); w = h / A4; }
+  else { w = Math.min(mw, mh * A4); h = w / A4; }
+  return { w: w * S.fk, h: h * S.fk, x: S.fcx * VW, y: S.fcy * VH };
+}
+function applyFrame(){
+  frameEl.hidden = !S.frameOn;
+  frameEl.classList.toggle('edit', S.frameEdit);
+  if (!S.frameOn) return;
+  const r = frameRect();
+  frameEl.style.width = r.w + 'px'; frameEl.style.height = r.h + 'px';
+  frameEl.style.transform = `translate(${r.x - r.w / 2}px,${r.y - r.h / 2}px)`;
+  const c1 = 'rgba(47,214,163,.45)', c5 = 'rgba(47,214,163,.85)';
+  const gs = gridEl.style;
+  if (S.grid === '3') {
+    gs.backgroundImage = `linear-gradient(to right,${c5} 0 1.5px,transparent 1.5px),linear-gradient(to bottom,${c5} 0 1.5px,transparent 1.5px)`;
+    gs.backgroundSize = `${r.w / 3}px ${r.h / 3}px`;
+  } else if (S.grid === 'cm') {
+    const cm = r.w / (S.portrait ? 21 : 29.7), c5s = cm * 5;
+    gs.backgroundImage = `linear-gradient(to right,${c5} 0 1.5px,transparent 1.5px),linear-gradient(to bottom,${c5} 0 1.5px,transparent 1.5px),linear-gradient(to right,${c1} 0 1px,transparent 1px),linear-gradient(to bottom,${c1} 0 1px,transparent 1px)`;
+    gs.backgroundSize = `${c5s}px ${c5s}px,${c5s}px ${c5s}px,${cm}px ${cm}px,${cm}px ${cm}px`;
+  } else { gs.backgroundImage = 'none'; }
+}
+
+/* ---------- Gesztusok (Pointer Events) ---------- */
+let locked = false;
+const pts = new Map();
+let prev = null;
+function geom(){
+  const p = Array.from(pts.values()).slice(0, 2);
+  if (p.length === 1) return { n: 1, x: p[0].x, y: p[0].y, d: 0, a: 0 };
+  const a = p[0], b = p[1];
+  return { n: 2, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x) };
+}
+function applyGesture(p, g){
+  let ds = 1, da = 0;
+  if (g.n === 2 && p.d > 4) {
+    ds = g.d / p.d; da = g.a - p.a;
+    if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
+  }
+  if (S.frameEdit && S.frameOn) {
+    S.fk = clamp(S.fk * ds, .12, 3);
+    S.fcx += (g.x - p.x) / VW; S.fcy += (g.y - p.y) / VH;
+    applyFrame();
+  } else if (hasImg) {
+    const I = S.img;
+    const ns = clamp(I.s * ds, .005, 40); ds = ns / I.s;
+    let vx = I.cx * VW - p.x, vy = I.cy * VH - p.y;
+    const c = Math.cos(da), s = Math.sin(da);
+    const rx = (vx * c - vy * s) * ds, ry = (vx * s + vy * c) * ds;
+    I.cx = (g.x + rx) / VW; I.cy = (g.y + ry) / VH;
+    I.s = ns; I.rot = ((I.rot + da * 180 / Math.PI) % 360 + 360) % 360;
+    applyTransform();
+  }
+}
+touch.addEventListener('pointerdown', e => {
+  if (locked) return;
+  try { touch.setPointerCapture(e.pointerId); } catch(_){}
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  prev = geom();
+});
+touch.addEventListener('pointermove', e => {
+  if (locked || !pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const g = geom();
+  if (prev && prev.n === g.n) applyGesture(prev, g);
+  prev = g;
+});
+function endPtr(e){
+  if (!pts.delete(e.pointerId)) return;
+  prev = pts.size ? geom() : null;
+  if (!pts.size) save();
+}
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => touch.addEventListener(t, endPtr));
+// Asztali teszteléshez: görgő = nagyítás, Shift+görgő = forgatás
+touch.addEventListener('wheel', e => {
+  if (locked) return;
+  e.preventDefault();
+  const p = { n: 2, x: e.clientX, y: e.clientY, d: 100, a: 0 };
+  const g = e.shiftKey ? { ...p, a: e.deltaY * 0.003 } : { ...p, d: 100 * Math.exp(-e.deltaY * 0.0015) };
+  applyGesture(p, g); save();
+}, { passive: false });
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- Zárolás ---------- */
+function setLocked(v){
+  locked = v; pts.clear(); prev = null;
+  document.body.classList.toggle('locked', v);
+  $('#lockLayer').hidden = !v;
+  if (v) {
+    if (S.frameEdit) { S.frameEdit = false; applyFrame(); syncUI(); }
+    requestWakeLock();
+    toast('Zárolva – jó rajzolást! ✏️');
+    showUnlockTip();
+  }
+}
+let tipT = 0;
+function showUnlockTip(){ const t = $('#unlockTip'); t.classList.add('show'); clearTimeout(tipT); tipT = setTimeout(() => t.classList.remove('show'), 2200); }
+const unlockBtn = $('#unlockBtn');
+let holdT = 0;
+unlockBtn.addEventListener('pointerdown', e => {
+  e.preventDefault(); e.stopPropagation();
+  unlockBtn.classList.add('holding'); showUnlockTip();
+  holdT = setTimeout(() => {
+    unlockBtn.classList.remove('holding');
+    setLocked(false);
+    if (navigator.vibrate) navigator.vibrate(25);
+    toast('Feloldva');
+  }, 800);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => unlockBtn.addEventListener(t, () => { clearTimeout(holdT); unlockBtn.classList.remove('holding'); }));
+$('#lockLayer').addEventListener('pointerdown', e => { if (e.target === e.currentTarget) showUnlockTip(); });
+
+/* ---------- Kamera ---------- */
+let stream = null, track = null, devices = [], devIdx = -1, torchOn = false;
+function showErr(title, text, retry){
+  $('#errTitle').textContent = title; $('#errText').textContent = text;
+  $('#errRetry').hidden = !retry; $('#err').hidden = false;
+  $('#camInfo').textContent = title;
+}
+function hideErr(){ $('#err').hidden = true; }
+function stopCamera(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; track = null; torchOn = false;
+}
+async function startCamera(deviceId){
+  hideErr();
+  if (!window.isSecureContext) {
+    showErr('Nem biztonságos (HTTPS) kapcsolat',
+      'A böngészők csak HTTPS-ről (vagy a saját gépen localhostról) engedik a kamerát. Nyisd meg az oldalt egy https:// címről – például GitHub Pages, Netlify vagy bármely HTTPS-es tárhely.', false);
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showErr('A kamera nem érhető el', 'Ez a böngésző nem támogatja a kamera használatát. iPhone-on Safarival, Androidon Chrome-mal próbáld.', false);
+    return;
+  }
+  stopCamera();
+  const res = { width: { ideal: 3840 }, height: { ideal: 2160 } };
+  const v = deviceId ? { deviceId: { exact: deviceId }, ...res } : { facingMode: { ideal: S.facing }, ...res };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+  } catch(e) {
+    const n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError') {
+      showErr('Nincs engedély a kamerához', isIOS
+        ? 'Engedélyezd a kamerát: a Safari címsorában koppints az „aA” (vagy ⋯) gombra → Webhely beállításai → Kamera → Engedélyezés. Vagy: Beállítások → Safari → Kamera. Utána töltsd újra az oldalt.'
+        : 'Engedélyezd a kamerát: koppints a címsor bal szélén lévő ikonra → Engedélyek → Kamera → Engedélyezés, majd töltsd újra az oldalt.', true);
+      return;
+    }
+    if (n === 'NotFoundError' || n === 'DevicesNotFoundError') { showErr('Nem található kamera', 'Ezen az eszközön nem találtunk használható kamerát.', true); return; }
+    if (n === 'NotReadableError' || n === 'TrackStartError') { showErr('A kamera foglalt', 'Valószínűleg egy másik alkalmazás vagy böngészőlap használja a kamerát. Zárd be, majd próbáld újra.', true); return; }
+    // Túl szigorú feltételek: egyszerűbb kéréssel újra
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId } : { facingMode: S.facing }, audio: false });
+    } catch(e2) {
+      showErr('Nem sikerült elindítani a kamerát', (e2 && (e2.message || e2.name)) || String(e2), true);
+      return;
+    }
+  }
+  video.srcObject = stream;
+  video.muted = true;
+  try { await video.play(); } catch(_) {}
+  track = stream.getVideoTracks()[0] || null;
+  const st = track && track.getSettings ? track.getSettings() : {};
+  try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch(_) { devices = []; }
+  devIdx = devices.findIndex(d => d.deviceId === st.deviceId);
+  if (st.facingMode) S.facing = st.facingMode;
+  if (st.deviceId) S.camId = st.deviceId;
+  save();
+  if (track) track.addEventListener('ended', () => { if (document.visibilityState === 'visible') startCamera(S.camId); });
+  updateCamUI();
+  setTimeout(updateCamUI, 700); // egyes Androidokon a vaku-képesség később jelenik meg
+  requestWakeLock();
+}
+function updateCamUI(){
+  const caps = track && track.getCapabilities ? (() => { try { return track.getCapabilities(); } catch(_) { return {}; } })() : {};
+  const tb = $('#torchBtn');
+  if (caps && caps.torch) { tb.disabled = false; tb.textContent = '🔦 Vaku: ' + (torchOn ? 'BE' : 'KI'); tb.classList.toggle('on', torchOn); }
+  else { tb.disabled = true; tb.textContent = '🔦 Vaku nem elérhető'; tb.classList.remove('on'); }
+  $('#switchBtn').disabled = !stream;
+  if (track) {
+    const d = devices[devIdx];
+    const w = video.videoWidth, h = video.videoHeight;
+    $('#camInfo').textContent = (d && d.label ? d.label : (S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera')) + (w ? ` · ${w}×${h}` : '');
+  }
+}
+video.addEventListener('loadedmetadata', updateCamUI);
+async function switchCamera(){
+  if (devices.length > 1) {
+    const next = (devIdx + 1) % devices.length;
+    await startCamera(devices[next].deviceId);
+    const d = devices[devIdx];
+    toast(d && d.label ? d.label : 'Kamera ' + (devIdx + 1));
+  } else {
+    S.facing = S.facing === 'environment' ? 'user' : 'environment';
+    S.camId = '';
+    await startCamera();
+    toast(S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera');
+  }
+}
+async function toggleTorch(){
+  if (!track) return;
+  try { await track.applyConstraints({ advanced: [{ torch: !torchOn }] }); torchOn = !torchOn; }
+  catch(_) { toast('A vakut nem sikerült kapcsolni'); }
+  updateCamUI();
+}
+
+/* ---------- Képernyő ébren tartása ---------- */
+let wake = null;
+async function requestWakeLock(){
+  if (!('wakeLock' in navigator)) { updateWakeUI(); return; }
+  if (wake && !wake.released) return;
+  try {
+    wake = await navigator.wakeLock.request('screen');
+    wake.addEventListener('release', () => { wake = null; updateWakeUI(); });
+  } catch(_) { wake = null; }
+  updateWakeUI();
+}
+function updateWakeUI(){
+  $('#wakeInfo').textContent = !('wakeLock' in navigator)
+    ? 'Képernyő ébren tartása: ez a böngésző nem támogatja – a kijelző-lezárást a telefon beállításaiban növeld meg.'
+    : 'Képernyő ébren tartása: ' + (wake ? 'aktív ✓' : 'nem aktív');
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  requestWakeLock();
+  if ($('#help').hidden && (!track || track.readyState === 'ended')) startCamera(S.camId);
+});
+
+/* ---------- Teljes képernyő ---------- */
+function toggleFS(){
+  const d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  const fallback = () => toast(isIOS ? 'iPhone-on: Megosztás → „Főképernyőhöz adás”, onnan indítva teljes képernyős.' : 'A teljes képernyő itt nem érhető el.', 3800);
+  if (!req) return fallback();
+  try { const p = req.call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(fallback); } catch(_) { fallback(); }
+}
+
+/* ---------- Felület szinkron ---------- */
+function syncUI(){
+  $$('.seg[data-k]').forEach(g => {
+    const k = g.dataset.k;
+    g.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(S[k]) === b.dataset.v));
+  });
+  $$('[data-toggle]').forEach(b => {
+    const k = b.dataset.toggle; b.classList.toggle('on', !!S[k]);
+    const s = b.querySelector('.st'); if (s) s.textContent = S[k] ? 'BE' : 'KI';
+  });
+  $('#frameEditBtn').disabled = !S.frameOn;
+  $$('.needImg').forEach(b => b.disabled = !hasImg);
+  $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.panel));
+  $$('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== S.panel);
+  $('#opacity').value = S.opacity; $('#opacityOut').textContent = S.opacity + '%';
+  $('#thr').value = S.thr; $('#thrOut').textContent = S.thr;
+  $('#hint').hidden = hasImg;
+}
+
+$$('.seg[data-k]').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = g.dataset.k, v = b.dataset.v;
+  S[k] = v === 'true' ? true : v === 'false' ? false : v;
+  if (k === 'portrait' || k === 'grid') applyFrame();
+  if (k === 'color') scheduleDraw();
+  syncUI(); save();
+}));
+$$('[data-toggle]').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.toggle; S[k] = !S[k];
+  if (k === 'frameOn' && !S.frameOn) S.frameEdit = false;
+  if (k === 'frameEdit' && S.frameEdit) toast('Most a keretet mozgatod – igazítsd a papír széléhez');
+  if (k === 'frameOn' || k === 'frameEdit') applyFrame();
+  if (k === 'line') scheduleDraw();
+  syncUI(); save();
+}));
+$$('[data-tab]').forEach(b => b.addEventListener('click', () => { S.panel = b.dataset.tab; syncUI(); save(); }));
+
+$('#opacity').addEventListener('input', e => { S.opacity = +e.target.value; $('#opacityOut').textContent = S.opacity + '%'; applyTransform(); save(); });
+$('#thr').addEventListener('input', e => { S.thr = +e.target.value; $('#thrOut').textContent = S.thr; if (S.line) scheduleDraw(); save(); });
+
+$('#file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; openFile(f); e.target.value = ''; });
+$('#flipBtn').addEventListener('click', () => { S.img.flip = !S.img.flip; applyTransform(); save(); });
+$('#rotBtn').addEventListener('click', () => { S.img.rot = (Math.round(S.img.rot / 90) * 90 + 90) % 360; applyTransform(); save(); });
+$('#fitBtn').addEventListener('click', () => { fitImage(); save(); });
+$('#resetBtn').addEventListener('click', () => { S.img.rot = 0; S.img.flip = false; fitImage(); save(); toast('Alaphelyzet'); });
+$('#frameResetBtn').addEventListener('click', () => { S.fcx = .5; S.fcy = .46; S.fk = .92; applyFrame(); save(); });
+
+$('#lockBtn').addEventListener('click', () => setLocked(true));
+$('[data-act="lock"]').addEventListener('click', () => setLocked(true));
+$('#hideBtn').addEventListener('click', () => { document.body.classList.add('hide'); toast('Vezérlők elrejtve – jobb felül előhozhatod'); });
+$('#showBtn').addEventListener('click', () => document.body.classList.remove('hide'));
+$('#fsBtn').addEventListener('click', toggleFS);
+$('#switchBtn').addEventListener('click', switchCamera);
+$('#torchBtn').addEventListener('click', toggleTorch);
+
+$('#helpBtn').addEventListener('click', () => { $('#help').hidden = false; });
+$('#errHelp').addEventListener('click', () => { $('#help').hidden = false; });
+$('#errRetry').addEventListener('click', () => startCamera(S.camId));
+$('#helpClose').addEventListener('click', () => {
+  $('#help').hidden = true;
+  lsSet(HELPKEY, '1');
+  if (!stream) startCamera(S.camId);
+});
+
+/* ---------- Átméretezés / tájolás ---------- */
+function onResize(){ VW = innerWidth; VH = innerHeight; applyFrame(); applyTransform(); }
+addEventListener('resize', onResize);
+addEventListener('orientationchange', () => setTimeout(onResize, 300));
+
+/* ---------- Indítás ---------- */
+onResize(); syncUI(); updateWakeUI();
+const saved = lsGet(IMGKEY);
+if (saved) loadImg(saved).then(img => setSource(img, false)).catch(() => lsDel(IMGKEY));
+if (!lsGet(HELPKEY)) $('#help').hidden = false;
+else startCamera(S.camId);
+})();
+</script>
+</body>
+</html>
