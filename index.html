@@ -199,7 +199,7 @@ body.locked #bar,body.locked #float,body.locked #hint{display:none}
   <!-- KAMERA -->
   <div class="panel" data-panel="kamera" hidden>
     <div class="row">
-      <button id="switchBtn">⇄ Kamera váltása</button>
+      <button id="switchBtn">⇄ Előlapi / hátsó</button>
       <button id="torchBtn" disabled>🔦 Vaku</button>
     </div>
     <div class="note" id="camInfo">Kamera indítása…</div>
@@ -288,7 +288,7 @@ const S = {
   fcx: .5, fcy: .46, fk: .92,  // keret közép (arányosan) és méret
   line: false, thr: 35, color: '#000000',
   img: { cx: .5, cy: .46, s: 1, rot: 0, flip: false },
-  facing: 'environment', camId: ''
+  facing: 'environment'
 };
 function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
 function lsSet(k, v){ try { localStorage.setItem(k, v); return true; } catch(e){ return false; } }
@@ -566,7 +566,7 @@ unlockBtn.addEventListener('pointerdown', e => {
 $('#lockLayer').addEventListener('pointerdown', e => { if (e.target === e.currentTarget) showUnlockTip(); });
 
 /* ---------- Kamera ---------- */
-let stream = null, track = null, devices = [], devIdx = -1, torchOn = false;
+let stream = null, track = null, torchOn = false;
 function showErr(title, text, retry){
   $('#errTitle').textContent = title; $('#errText').textContent = text;
   $('#errRetry').hidden = !retry; $('#err').hidden = false;
@@ -577,7 +577,7 @@ function stopCamera(){
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null; track = null; torchOn = false;
 }
-async function startCamera(deviceId){
+async function startCamera(){
   hideErr();
   if (!window.isSecureContext) {
     showErr('Nem biztonságos (HTTPS) kapcsolat',
@@ -590,7 +590,7 @@ async function startCamera(deviceId){
   }
   stopCamera();
   const res = { width: { ideal: 3840 }, height: { ideal: 2160 } };
-  const v = deviceId ? { deviceId: { exact: deviceId }, ...res } : { facingMode: { ideal: S.facing }, ...res };
+  const v = { facingMode: { ideal: S.facing }, ...res };
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
   } catch(e) {
@@ -605,7 +605,7 @@ async function startCamera(deviceId){
     if (n === 'NotReadableError' || n === 'TrackStartError') { showErr('A kamera foglalt', 'Valószínűleg egy másik alkalmazás vagy böngészőlap használja a kamerát. Zárd be, majd próbáld újra.', true); return; }
     // Túl szigorú feltételek: egyszerűbb kéréssel újra
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId } : { facingMode: S.facing }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: S.facing }, audio: false });
     } catch(e2) {
       showErr('Nem sikerült elindítani a kamerát', (e2 && (e2.message || e2.name)) || String(e2), true);
       return;
@@ -616,12 +616,8 @@ async function startCamera(deviceId){
   try { await video.play(); } catch(_) {}
   track = stream.getVideoTracks()[0] || null;
   const st = track && track.getSettings ? track.getSettings() : {};
-  try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch(_) { devices = []; }
-  devIdx = devices.findIndex(d => d.deviceId === st.deviceId);
-  if (st.facingMode) S.facing = st.facingMode;
-  if (st.deviceId) S.camId = st.deviceId;
   save();
-  if (track) track.addEventListener('ended', () => { if (document.visibilityState === 'visible') startCamera(S.camId); });
+  if (track) track.addEventListener('ended', () => { if (document.visibilityState === 'visible') startCamera(); });
   updateCamUI();
   setTimeout(updateCamUI, 700); // egyes Androidokon a vaku-képesség később jelenik meg
   requestWakeLock();
@@ -633,24 +629,15 @@ function updateCamUI(){
   else { tb.disabled = true; tb.textContent = '🔦 Vaku nem elérhető'; tb.classList.remove('on'); }
   $('#switchBtn').disabled = !stream;
   if (track) {
-    const d = devices[devIdx];
     const w = video.videoWidth, h = video.videoHeight;
-    $('#camInfo').textContent = (d && d.label ? d.label : (S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera')) + (w ? ` · ${w}×${h}` : '');
+    $('#camInfo').textContent = (S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera') + (w ? ` · ${w}×${h}` : '');
   }
 }
 video.addEventListener('loadedmetadata', updateCamUI);
 async function switchCamera(){
-  if (devices.length > 1) {
-    const next = (devIdx + 1) % devices.length;
-    await startCamera(devices[next].deviceId);
-    const d = devices[devIdx];
-    toast(d && d.label ? d.label : 'Kamera ' + (devIdx + 1));
-  } else {
-    S.facing = S.facing === 'environment' ? 'user' : 'environment';
-    S.camId = '';
-    await startCamera();
-    toast(S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera');
-  }
+  S.facing = S.facing === 'environment' ? 'user' : 'environment';
+  await startCamera();
+  toast(S.facing === 'user' ? 'Előlapi kamera' : 'Hátsó kamera');
 }
 async function toggleTorch(){
   if (!track) return;
@@ -678,7 +665,7 @@ function updateWakeUI(){
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   requestWakeLock();
-  if ($('#help').hidden && (!track || track.readyState === 'ended')) startCamera(S.camId);
+  if ($('#help').hidden && (!track || track.readyState === 'ended')) startCamera();
 });
 
 /* ---------- Teljes képernyő ---------- */
@@ -748,11 +735,11 @@ $('#torchBtn').addEventListener('click', toggleTorch);
 
 $('#helpBtn').addEventListener('click', () => { $('#help').hidden = false; });
 $('#errHelp').addEventListener('click', () => { $('#help').hidden = false; });
-$('#errRetry').addEventListener('click', () => startCamera(S.camId));
+$('#errRetry').addEventListener('click', () => startCamera());
 $('#helpClose').addEventListener('click', () => {
   $('#help').hidden = true;
   lsSet(HELPKEY, '1');
-  if (!stream) startCamera(S.camId);
+  if (!stream) startCamera();
 });
 
 /* ---------- Átméretezés / tájolás ---------- */
@@ -765,7 +752,7 @@ onResize(); syncUI(); updateWakeUI();
 const saved = lsGet(IMGKEY);
 if (saved) loadImg(saved).then(img => setSource(img, false)).catch(() => lsDel(IMGKEY));
 if (!lsGet(HELPKEY)) $('#help').hidden = false;
-else startCamera(S.camId);
+else startCamera();
 })();
 </script>
 </body>
